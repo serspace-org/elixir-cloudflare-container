@@ -13,7 +13,6 @@ defmodule AppWeb.ChatLiveTest do
 
   import App.AccountsFixtures
   import Phoenix.LiveViewTest
-  import App.AccountsFixtures
 
   alias App.Accounts.Scope
   alias App.Chat
@@ -75,6 +74,20 @@ defmodule AppWeb.ChatLiveTest do
       assert has_element?(view, "#chat-nickname")
     end
 
+    test "shows an empty timeline and supports multiline messages", %{conn: conn, scope: scope} do
+      {:ok, view, _html} = live(conn, ~p"/chat")
+
+      assert has_element?(view, "#chat-empty")
+      assert has_element?(view, "#chat-messages[role=log]")
+      assert has_element?(view, "#chat-form textarea#chat-input")
+
+      body = "first line\nsecond line"
+      view |> element("#chat-form") |> render_submit(%{"body" => body})
+
+      assert {:ok, [%{id: id, body: ^body}]} = Chat.recent_messages(scope, "lobby")
+      assert has_element?(view, "#messages-#{id}")
+    end
+
     test "replays history from D1", %{conn: conn, scope: scope} do
       {:ok, message, :persisted} = Chat.create_message(scope, "lobby", "from history")
 
@@ -123,6 +136,7 @@ defmodule AppWeb.ChatLiveTest do
       {:ok, view, _html} = live(conn, ~p"/chat/standup")
 
       assert has_element?(view, "#share-url[value$='/chat/standup']")
+      assert has_element?(view, ~s(#chat-channel-standup[aria-current="page"]), "standup")
     end
 
     test "falls back to the default room for an invalid slug", %{conn: conn} do
@@ -168,6 +182,27 @@ defmodule AppWeb.ChatLiveTest do
 
   describe "owned rooms" do
     setup :stub_d1_sqlite!
+
+    test "lists owned and shared channels but not someone else's private rooms", %{conn: conn} do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+      another_user = user_scope_fixture()
+      {:ok, owned} = Chat.create_room(scope, %{name: "My project"})
+      {:ok, shared} = Chat.create_room(another_user, %{name: "Team chat"})
+      {:ok, hidden} = Chat.create_room(another_user, %{name: "Not shared"})
+      {:ok, _member} = Chat.share_room(another_user, shared.slug, scope.user.email)
+
+      {:ok, view, _html} = live(conn, ~p"/chat")
+
+      assert has_element?(view, ~s(#chat-channel-lobby[aria-current="page"]))
+      assert has_element?(view, "#chat-channel-#{owned.slug}", "My project")
+      assert has_element?(view, "#chat-channel-#{shared.slug}", "Team chat")
+      refute has_element?(view, "#chat-channel-#{hidden.slug}")
+
+      {:ok, view, _html} = live(conn, ~p"/chat/#{shared.slug}")
+
+      assert has_element?(view, "#chat-channel-title", "Team chat")
+      assert has_element?(view, ~s(#chat-channel-#{shared.slug}[aria-current="page"]))
+    end
 
     test "the owner chats in their private room", %{conn: conn} do
       %{conn: conn, scope: owner} = register_and_log_in_user(%{conn: conn})

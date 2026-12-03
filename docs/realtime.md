@@ -23,7 +23,9 @@ Both chat clients are room-scoped, so a session is just a URL you can hand to so
 | `/probe/:room` | raw-channel client in the same room |
 | `/rooms` | manage owned and shared rooms (requires an account) |
 
-**New session** on `/chat` generates a fresh room slug and navigates to it; the share box next to it holds the link to send. Rooms are isolated — messages, history and presence are all per-room. Room names are validated against `^[a-z0-9][a-z0-9-]{0,63}$` (`App.Chat.valid_room?/1`) because the name reaches both a channel topic and the database; anything else falls back to `lobby`. Presence is keyed by user id, so two tabs of the same account are one person in the roster.
+The `/chat` workspace lists the lobby, rooms you own or are a member of, and the current room if you joined it via a link. **+** starts a new link room, **Share** opens its link, and the gear opens room management. The timeline follows new messages when you’re near the bottom; if you scroll back, use **Jump to latest** to catch up. The composer sends on Enter; use Shift+Enter for a new line.
+
+Rooms are isolated — messages, history and presence are all per-room. Room names are validated against `^[a-z0-9][a-z0-9-]{0,63}$` (`App.Chat.valid_room?/1`) because the name reaches both a channel topic and the database; anything else falls back to `lobby`. Presence is keyed by user id, so two tabs of the same account are one person in the roster.
 
 ### Owned and shared rooms
 
@@ -63,9 +65,9 @@ curl https://<your-host>/health/sockets        # add ?room=<room> for a specific
 
 By hand, open `/chat/<room>` and `/probe/<room>` side by side (or share the link and have someone join from their own machine):
 
-1. **Transport** on both pages must say `websocket`. `/chat` keeps its diagnostics collapsed, but opens the card and turns it red if the LiveView socket degraded to long-polling.
+1. **Transport** on both pages must say `websocket`. `/chat` keeps its diagnostics collapsed, but opens the card and displays a fallback warning if the LiveView socket degraded to long-polling.
 2. **Cross-socket fan-out** — a message sent in `/probe` must appear in `/chat` and vice versa. That exercises `Phoenix.PubSub` between two different socket implementations.
-3. **Presence** — the roster above the transcript, and *Online now* in the diagnostics card, must rise and fall as accounts open and close tabs.
+3. **Presence** — the **online** count and roster in the channel header, must rise and fall as accounts open and close tabs.
 4. **Round trip** on `/probe` is the real latency through Worker → Durable Object → container.
 5. **Node uptime** is the one to watch on a reconnect: if it *keeps climbing*, only the socket reconnected; if it *resets to zero*, the container cold-started and you lost BEAM state. Persisted history survives either way, which is the point of storing it in D1.
 6. **Idle survival** — leave a tab open and idle for more than 10 minutes (the Durable Object's `INACTIVITY_TIMEOUT_MS`). Phoenix heartbeats every 30s, so the socket should stay up and node uptime should keep climbing. If it does not, WebSocket traffic is not counting as container activity and the timeout needs raising or a keepalive adding.

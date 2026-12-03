@@ -14,12 +14,8 @@ defmodule AppWeb.ChatLive do
   is no nickname field: a name the client could set is a name it could
   borrow from another account.
 
-  The diagnostics card stays the point of the page. `app.js` configures
-  `longPollFallbackMs`, so a broken WebSocket upgrade degrades to
-  long-polling without any visible symptom — the `TransportInfo` hook
-  reports the transport actually in use so a degraded connection is obvious.
-  It is collapsed by default and forced open when the transport is not a
-  WebSocket.
+  The workspace keeps transport diagnostics available without putting
+  development details in the conversation.
   """
 
   use AppWeb, :live_view
@@ -54,6 +50,9 @@ defmodule AppWeb.ChatLive do
   end
 
   defp mount_room(room, scope, access, socket) do
+    room_list = Chat.list_rooms(scope)
+    active_channel = channel(room, access.room)
+
     {messages, d1_ready} =
       case Chat.recent_messages(scope, room) do
         {:ok, messages} -> {messages, true}
@@ -79,12 +78,15 @@ defmodule AppWeb.ChatLive do
     {:ok,
      socket
      |> assign(
-       page_title: "Chat · #{room}",
+       page_title: "Chat · #{active_channel.name}",
+       channel_name: active_channel.name,
+       channel_icon: if(active_channel.private?, do: "hero-lock-closed", else: "hero-hashtag"),
+       private?: active_channel.private?,
+       channels: channels(room_list, room, access),
+       channels_unavailable?: match?({:error, _}, room_list),
+       lobby: Chat.default_room(),
+       form: to_form(%{"body" => ""}),
        room: room,
-       # The room's row (nil for an implicit link room) and this caller's
-       # role in it — what lets the template say who the share link admits.
-       chat_room: access.room,
-       room_role: access.role,
        share_url: url(~p"/chat/#{room}"),
        probe_url: url(~p"/probe/#{room}"),
        nickname: Chat.sender_name(scope),
@@ -94,8 +96,7 @@ defmodule AppWeb.ChatLive do
        transport: nil,
        websocket?: nil,
        reconnects: 0,
-       node_uptime_ms: uptime_ms(),
-       message_count: length(messages)
+       node_uptime_ms: uptime_ms()
      )
      |> assign_presence()
      |> stream(:messages, messages)}
@@ -146,10 +147,7 @@ defmodule AppWeb.ChatLive do
     {:noreply,
      socket
      |> stream_insert(:messages, message)
-     |> assign(
-       message_count: socket.assigns.message_count + 1,
-       node_uptime_ms: uptime_ms()
-     )}
+     |> assign(:node_uptime_ms, uptime_ms())}
   end
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
@@ -180,6 +178,49 @@ defmodule AppWeb.ChatLive do
   end
 
   ## Helpers
+
+  defp channels(room_list, active_slug, access) do
+    lobby = Chat.default_room()
+    rooms = listed_rooms(room_list)
+
+    channels =
+      [%{slug: lobby, name: lobby, private?: false}] ++
+        Enum.map(rooms, &channel(&1.slug, &1))
+
+    if Enum.any?(channels, &(&1.slug == active_slug)) do
+      channels
+    else
+      channels ++ [channel(active_slug, access.room)]
+    end
+  end
+
+  defp listed_rooms({:ok, rooms}), do: rooms
+  defp listed_rooms({:error, _reason}), do: []
+
+  defp channel(slug, room) do
+    %{
+      slug: slug,
+      name: channel_name(room, slug),
+      private?: not is_nil(room) and room.visibility == "private"
+    }
+  end
+
+  defp channel_name(nil, slug), do: slug
+  defp channel_name(room, slug), do: room.name || slug
+
+  defp initials(name), do: name |> String.trim() |> String.first() |> to_string() |> String.upcase()
+
+  defp avatar_color(key) do
+    Enum.at(
+      [
+        "bg-violet-500/15 text-violet-500",
+        "bg-sky-500/15 text-sky-500",
+        "bg-emerald-500/15 text-emerald-600",
+        "bg-amber-500/15 text-amber-600"
+      ],
+      :erlang.phash2(key, 4)
+    )
+  end
 
   @doc """
   True when `message` was sent by `scope`'s user.
