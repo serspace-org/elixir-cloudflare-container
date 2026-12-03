@@ -31,7 +31,15 @@ defmodule AppWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
+  attr :variant, :atom, default: :standard, values: [:standard, :workspace]
   slot :inner_block, required: true
+
+  def app(%{variant: :workspace} = assigns) do
+    ~H"""
+    <main>{render_slot(@inner_block)}</main>
+    <.flash_group flash={@flash} />
+    """
+  end
 
   def app(assigns) do
     ~H"""

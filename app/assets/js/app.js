@@ -26,12 +26,13 @@ import {hooks as colocatedHooks} from "phoenix-colocated/app"
 import topbar from "../vendor/topbar"
 import {startChannelProbe} from "./channel_probe"
 import {TransportInfo} from "./transport_info"
+import {ChatComposer, ChatCopyLink, ChatTimeline} from "./chat_workspace"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, TransportInfo},
+  hooks: {...colocatedHooks, TransportInfo, ChatComposer, ChatCopyLink, ChatTimeline},
 })
 
 // Show progress bar on live navigation and form submits

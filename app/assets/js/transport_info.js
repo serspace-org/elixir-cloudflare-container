@@ -15,15 +15,18 @@ export const TransportInfo = {
 
     const socket = this.liveSocket()
     if (socket) {
-      socket.onError(() => { this.reconnects++ })
-      socket.onOpen(() => this.report())
+      this.socket = socket
+      this.socketRefs = [socket.onError(() => { this.reconnects++ }), socket.onOpen(() => this.report())]
     }
 
     // Transport can change under us (WS dropping to long-poll), so re-check.
     this.timer = setInterval(() => this.report(), 5000)
   },
 
-  destroyed() { clearInterval(this.timer) },
+  destroyed() {
+    clearInterval(this.timer)
+    if (this.socket) this.socket.off(this.socketRefs)
+  },
 
   liveSocket() {
     return window.liveSocket && window.liveSocket.getSocket ? window.liveSocket.getSocket() : null

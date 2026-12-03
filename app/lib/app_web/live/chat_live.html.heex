@@ -1,227 +1,292 @@
-<div class="mx-auto max-w-2xl px-4 py-10">
-  <h1 class="text-2xl font-bold tracking-tight">
-    Chat <span class="font-mono text-base font-normal text-zinc-500">{@room}</span>
-  </h1>
-  <p class="mt-1 text-sm text-zinc-500">
-    LiveView over the <code>/live</code>
-    WebSocket, fanned out with <code>Phoenix.PubSub</code>
-    and persisted in Cloudflare D1.
-  </p>
-  <p class="mt-1 text-sm text-zinc-500">
-    Signed in as {@current_scope.user.email}, sending as
-    <span class="font-medium text-zinc-700">{@nickname}</span>
-    &middot;
-    <.link href={~p"/users/settings"} class="underline hover:text-zinc-900">Settings</.link>
-    &middot;
-    <.link href={~p"/users/log-out"} method="delete" class="underline hover:text-zinc-900">
-      Log out
-    </.link>
-  </p>
-
-  <div class="mt-6 rounded-lg border border-zinc-200 p-4">
-    <div class="flex flex-wrap items-center gap-2">
-      <label for="share-url" class="text-sm text-zinc-500">Share this session</label>
-      <button
-        id="new-session"
-        phx-click="new_session"
-        class="ml-auto rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-zinc-50"
-      >
-        New session
-      </button>
-    </div>
-    <div class="mt-2 flex gap-2">
-      <input
-        id="share-url"
-        type="text"
-        readonly
-        value={@share_url}
-        class="flex-1 rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs"
-      />
-      <button
-        id="copy-share-url"
-        type="button"
-        phx-hook=".CopyLink"
-        data-url={@share_url}
-        class="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium transition-colors hover:bg-zinc-50"
-      >
-        Copy
-      </button>
-    </div>
-    <p class="mt-2 text-xs text-zinc-500">
-      <%= if @chat_room && @chat_room.visibility == "private" do %>
-        This room is private — only its owner and the accounts it is shared
-        with can open the link.
-      <% else %>
-        Anyone with an account who opens that link joins this room.
-      <% end %>
-      The raw channel client for the same room is at <a
-        href={@probe_url}
-        class="underline"
-      >{@probe_url}</a>.
-    </p>
-    <p :if={@current_scope && @current_scope.user} class="mt-1 text-xs text-zinc-500">
-      Signed in as {@current_scope.user.email} — manage owned and shared rooms at <.link
-        navigate={~p"/rooms"}
-        class="underline"
-      >/rooms</.link>.
-    </p>
-
-    <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyLink">
-      export default {
-        mounted() {
-          this.el.addEventListener("click", async () => {
-            const label = this.el.textContent
-            try {
-              await navigator.clipboard.writeText(this.el.dataset.url)
-              this.el.textContent = "Copied"
-            } catch (_error) {
-              // Clipboard needs a secure context; the input is selectable anyway.
-              this.el.textContent = "Select it"
-            }
-            setTimeout(() => { this.el.textContent = label }, 1500)
-          })
-        }
-      }
-    </script>
-  </div>
-
-  <div class="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-    <span class="text-zinc-500">In the room</span>
-    <span
-      :for={name <- @present_names}
-      class="rounded-full bg-zinc-100 px-2.5 py-0.5 font-medium text-zinc-700"
-    >
-      {name}
-    </span>
-    <span :if={@present_names == []} class="text-zinc-400">nobody yet</span>
-  </div>
-
-  <%!-- Collapsed so the page reads as chat, but forced open the moment the
-        transport is not a WebSocket: catching that silent degradation is the
-        reason this page exists. --%>
-  <details
-    id="transport-info"
-    phx-hook="TransportInfo"
-    open={@websocket? == false}
-    class={[
-      "group mt-4 rounded-lg border p-4 text-sm",
-      @websocket? == false && "border-red-300 bg-red-50",
-      @websocket? != false && "border-zinc-200"
-    ]}
-  >
-    <summary class="cursor-pointer font-medium text-zinc-700 group-open:mb-3">
-      Diagnostics
-      <span :if={@websocket? == false} class="font-semibold text-red-700">
-        — not a WebSocket, the upgrade is failing
-      </span>
-    </summary>
-    <dl class="grid grid-cols-2 gap-x-4 gap-y-2">
-      <dt class="text-zinc-500">Transport</dt>
-      <dd id="chat-transport" class="font-mono">{@transport || "measuring…"}</dd>
-      <dt class="text-zinc-500">Sending as</dt>
-      <dd id="chat-nickname" class="font-mono">{@nickname}</dd>
-      <dt class="text-zinc-500">Online now</dt>
-      <dd id="chat-present" class="font-mono">{@present}</dd>
-      <dt class="text-zinc-500">Reconnects</dt>
-      <dd id="chat-reconnects" class="font-mono">{@reconnects}</dd>
-      <dt class="text-zinc-500">Node uptime</dt>
-      <dd id="chat-uptime" class="font-mono">{div(@node_uptime_ms, 1000)}s</dd>
-      <dt class="text-zinc-500">Persistence</dt>
-      <dd id="chat-durability" class="font-mono">
-        {if @d1_ready, do: "D1", else: "ephemeral (D1 unreachable)"}
-      </dd>
-    </dl>
-  </details>
-
-  <p :if={@error} id="chat-error" class="mt-4 text-sm text-red-700">{@error}</p>
-
+<Layouts.app flash={@flash} current_scope={@current_scope} variant={:workspace}>
   <div
-    id="chat-messages"
-    phx-update="stream"
-    phx-hook=".StickToBottom"
-    class="mt-6 max-h-96 space-y-3 overflow-y-auto border-t border-zinc-200 py-4"
+    id="chat-workspace"
+    class="mx-auto grid h-[calc(100dvh-3.25rem)] min-h-[32rem] max-w-[100rem] grid-rows-[auto_minmax(0,1fr)] border-y border-base-300 bg-base-100 md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]"
   >
-    <div
-      :for={{dom_id, message} <- @streams.messages}
-      id={dom_id}
-      class={[
-        "flex flex-col",
-        if(own_message?(@current_scope, message), do: "items-end", else: "items-start")
-      ]}
-    >
-      <div class="flex items-baseline gap-2 text-xs text-zinc-500">
-        <span class="font-medium text-zinc-600">
-          {if own_message?(@current_scope, message), do: "You", else: message.nickname}
-        </span>
-        <time
-          datetime={message_datetime(message.inserted_at)}
-          title={message_title(message.inserted_at)}
+    <aside class="flex min-h-0 min-w-0 flex-col border-b border-base-300 bg-base-200 md:border-r md:border-b-0">
+      <div class="flex items-center gap-3 px-4 py-3 md:px-5 md:py-5">
+        <div class="grid size-9 shrink-0 place-items-center rounded-xl bg-(--chat-accent) text-white">
+          <.icon name="hero-chat-bubble-left-right" class="size-5" />
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-bold">Chat workspace</p>
+          <p class="hidden truncate text-xs text-base-content/65 md:block">{@nickname}</p>
+        </div>
+        <button
+          id="new-session"
+          type="button"
+          phx-click="new_session"
+          class="chat-action"
+          aria-label="Start a new link room"
+          title="Start a new link room"
         >
-          {message_time(message.inserted_at)}
-        </time>
+          <.icon name="hero-plus" class="size-4" />
+        </button>
+        <.link
+          navigate={~p"/rooms"}
+          id="chat-manage-rooms"
+          class="chat-action"
+          aria-label="Manage rooms"
+          title="Manage rooms"
+        >
+          <.icon name="hero-cog-6-tooth" class="size-5" />
+        </.link>
       </div>
-      <p class={[
-        "mt-1 max-w-[80%] rounded-2xl px-3 py-2 text-sm break-words",
-        if(own_message?(@current_scope, message),
-          do: "bg-zinc-900 text-white",
-          else: "bg-zinc-100 text-zinc-900"
-        )
-      ]}>
-        {message.body}
-      </p>
-    </div>
+      <nav id="chat-channels" aria-label="Channels" class="min-h-0 md:flex-1 md:overflow-y-auto">
+        <div class="hidden items-center justify-between px-5 py-2 md:flex">
+          <h2 class="text-xs font-bold tracking-wider text-base-content/65 uppercase">Channels</h2>
+        </div>
+        <div class="flex gap-1 overflow-x-auto px-3 pb-2 md:flex-col md:overflow-x-visible">
+          <.link
+            :for={channel <- @channels}
+            id={"chat-channel-#{channel.slug}"}
+            navigate={if(channel.slug == @lobby, do: ~p"/chat", else: ~p"/chat/#{channel.slug}")}
+            aria-current={if channel.slug == @room, do: "page"}
+            class={[
+              "flex max-w-56 shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors md:max-w-none",
+              if(channel.slug == @room,
+                do: "bg-(--chat-accent) text-white",
+                else: "text-base-content/75 hover:bg-base-300 hover:text-base-content"
+              )
+            ]}
+          >
+            <.icon
+              name={if channel.private?, do: "hero-lock-closed", else: "hero-hashtag"}
+              class="size-4 shrink-0 opacity-75"
+            />
+            <span class="truncate">{channel.name}</span>
+          </.link>
+        </div>
+        <p :if={@channels_unavailable?} class="px-5 pb-2 text-xs text-base-content/65">
+          Saved rooms couldn't be loaded.
+        </p>
+      </nav>
+      <div class="hidden items-center justify-between border-t border-base-300 px-5 py-3 md:flex">
+        <span class="text-xs text-base-content/65">Appearance</span>
+        <Layouts.theme_toggle />
+      </div>
+    </aside>
+
+    <section aria-labelledby="chat-channel-title" class="flex min-h-0 min-w-0 flex-col">
+      <header class="relative flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-3 sm:px-6">
+        <div class="min-w-0 flex-1 basis-36">
+          <h1 id="chat-channel-title" class="flex items-center gap-2 text-lg font-bold">
+            <.icon name={@channel_icon} class="size-5 shrink-0 text-base-content/55" />
+            <span class="truncate">{@channel_name}</span>
+          </h1>
+          <p class="mt-0.5 text-xs text-base-content/65">
+            {if @private?, do: "Private channel", else: "Link channel"}
+          </p>
+        </div>
+        <details id="chat-roster" name="chat-header" class="chat-header-menu">
+          <summary class="chat-action">
+            <span class="size-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span id="chat-present">{@present}</span> online
+          </summary>
+          <div class="chat-menu-panel">
+            <h2 class="mb-2 text-sm font-bold">Online in this channel</h2>
+            <ul :if={@present_names != []} class="max-h-44 space-y-2 overflow-y-auto text-sm">
+              <li :for={name <- @present_names} class="flex items-center gap-2 break-all">
+                <span aria-hidden="true" class={["chat-avatar size-6 text-xs", avatar_color(name)]}>
+                  {initials(name)}
+                </span>
+                {name}
+              </li>
+            </ul>
+            <p :if={@present_names == []} class="text-sm text-base-content/65">
+              Nobody online yet.
+            </p>
+          </div>
+        </details>
+        <details id="chat-share" name="chat-header" class="chat-header-menu">
+          <summary class="chat-action">
+            <.icon name="hero-link" class="size-4" /> Share
+          </summary>
+          <div class="chat-menu-panel">
+            <label for="share-url" class="text-sm font-bold">Channel link</label>
+            <div class="mt-2 flex gap-2">
+              <input
+                id="share-url"
+                type="text"
+                readonly
+                value={@share_url}
+                class="min-w-0 flex-1 rounded-lg border border-base-300 bg-base-200 px-2 py-1.5 text-xs"
+              />
+              <button
+                id="copy-share-url"
+                type="button"
+                phx-hook="ChatCopyLink"
+                phx-update="ignore"
+                class="chat-action"
+              >
+                Copy
+              </button>
+            </div>
+            <p
+              id="chat-copy-status"
+              phx-update="ignore"
+              role="status"
+              class="mt-2 text-xs text-base-content/75"
+            ></p>
+            <p class="mt-2 text-xs text-base-content/65">
+              <%= if @private? do %>
+                Only the owner and invited accounts can open this link.
+              <% else %>
+                Anyone signed in who has this link can join.
+              <% end %>
+            </p>
+          </div>
+        </details>
+      </header>
+
+      <div
+        :if={!@d1_ready || @durability == :ephemeral || @websocket? == false}
+        class="border-b border-base-300 bg-base-200 px-4 py-2 text-xs sm:px-6"
+        role="status"
+      >
+        <p :if={!@d1_ready}>Saved history is unavailable right now.</p>
+        <p :if={@durability == :ephemeral}>Your last message was delivered live but not saved.</p>
+        <p :if={@websocket? == false}>
+          Using a fallback connection. Check Connection details for more.
+        </p>
+      </div>
+
+      <div id="chat-timeline" phx-hook="ChatTimeline" class="relative min-h-0 flex-1">
+        <div
+          id="chat-messages"
+          phx-update="stream"
+          role="log"
+          aria-label="Channel messages"
+          tabindex="0"
+          class="h-full overflow-y-auto py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        >
+          <div id="chat-empty" class="hidden px-6 py-8 only:block">
+            <div class="mb-4 grid size-12 place-items-center rounded-2xl bg-base-200 text-base-content/65">
+              <.icon name="hero-chat-bubble-left-right" class="size-6" />
+            </div>
+            <p class="text-lg font-bold">
+              {if @d1_ready, do: "No messages yet", else: "No messages to display"}
+            </p>
+            <p :if={@d1_ready} class="mt-1 text-sm text-base-content/65">
+              Send the first message to start the conversation.
+            </p>
+          </div>
+          <article
+            :for={{dom_id, message} <- @streams.messages}
+            id={dom_id}
+            class="flex gap-3 px-4 py-2.5 transition-colors hover:bg-base-200/60 sm:px-6"
+          >
+            <span
+              aria-hidden="true"
+              class={["chat-avatar size-9 text-sm", avatar_color(message.nickname)]}
+            >
+              {initials(message.nickname)}
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-baseline gap-x-2">
+                <span class="text-sm font-bold break-all">{message.nickname}</span>
+                <span :if={own_message?(@current_scope, message)} class="text-xs text-base-content/65">
+                  You
+                </span>
+                <time
+                  :if={message.inserted_at}
+                  datetime={message_datetime(message.inserted_at)}
+                  title={message_title(message.inserted_at)}
+                  class="text-xs tabular-nums text-base-content/65"
+                >
+                  {message_time(message.inserted_at)} UTC
+                </time>
+              </div>
+              <p class="mt-0.5 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {message.body}
+              </p>
+            </div>
+          </article>
+        </div>
+        <div id="chat-latest" phx-update="ignore" class="absolute right-4 bottom-3 sm:right-6">
+          <button
+            type="button"
+            hidden
+            class="rounded-full border border-base-300 bg-base-100 px-3 py-2 text-xs font-semibold shadow-md"
+          >
+            Jump to latest ↓
+          </button>
+        </div>
+      </div>
+
+      <footer class="border-t border-base-300 px-4 pt-3 pb-2 sm:px-6">
+        <p :if={@error} id="chat-error" role="alert" class="mb-2 text-sm text-error">{@error}</p>
+        <.form
+          for={@form}
+          id="chat-form"
+          phx-submit="send"
+          phx-hook="ChatComposer"
+          class="rounded-xl border border-base-300 bg-base-200/50 focus-within:border-primary"
+        >
+          <.input
+            field={@form[:body]}
+            id="chat-input"
+            type="textarea"
+            aria-label={"Message #{@channel_name}"}
+            aria-describedby="chat-composer-hint"
+            placeholder={"Message ##{@channel_name}"}
+            rows="2"
+            required
+            maxlength="2000"
+            class="block w-full max-h-32 resize-y rounded-t-xl bg-transparent px-3 pt-3 pb-1 text-sm placeholder:text-base-content/55 focus:outline-none"
+          />
+          <div class="flex items-center justify-between gap-2 px-3 pb-2">
+            <p id="chat-composer-hint" class="hidden text-xs text-base-content/65 sm:block">
+              Enter to send · Shift+Enter for a new line
+            </p>
+            <button
+              type="submit"
+              phx-disable-with="Sending…"
+              class="ml-auto inline-flex items-center gap-2 rounded-lg bg-(--chat-accent) px-3 py-1.5 text-sm font-semibold text-white transition-opacity hover:opacity-85 disabled:opacity-60"
+            >
+              <.icon name="hero-paper-airplane" class="size-4" /> Send
+            </button>
+          </div>
+        </.form>
+        <details
+          id="transport-info"
+          phx-hook="TransportInfo"
+          open={@websocket? == false}
+          class="mt-2 text-xs text-base-content/65"
+        >
+          <summary class="w-fit cursor-pointer hover:text-base-content">Connection details</summary>
+          <div class="max-h-24 overflow-y-auto py-1">
+            <p :if={@websocket? == false} class="font-semibold text-error">
+              Not a WebSocket — the upgrade is failing.
+            </p>
+            <dl class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <div>
+                <dt class="inline">Transport:</dt>
+                <dd id="chat-transport" class="inline">{@transport || "measuring…"}</dd>
+              </div>
+              <div>
+                <dt class="inline">Sending as:</dt>
+                <dd id="chat-nickname" class="inline">{@nickname}</dd>
+              </div>
+              <div>
+                <dt class="inline">Reconnects:</dt>
+                <dd id="chat-reconnects" class="inline">{@reconnects}</dd>
+              </div>
+              <div>
+                <dt class="inline">Node uptime:</dt>
+                <dd id="chat-uptime" class="inline">{div(@node_uptime_ms, 1000)}s</dd>
+              </div>
+              <div>
+                <dt class="inline">History:</dt>
+                <dd id="chat-durability" class="inline">
+                  {if @d1_ready, do: "D1", else: "unavailable (messages may be ephemeral)"}
+                </dd>
+              </div>
+            </dl>
+            <a href={@probe_url} class="mt-1 inline-block underline">Open raw channel probe</a>
+          </div>
+        </details>
+      </footer>
+    </section>
   </div>
-
-  <%!-- A hook that only reacts to server-rendered content, so it must not
-        carry phx-update="ignore" — that would stop LiveView updating the very
-        list it scrolls. --%>
-  <script :type={Phoenix.LiveView.ColocatedHook} name=".StickToBottom">
-    export default {
-      mounted() { this.stick() },
-      updated() { this.stick() },
-      stick() {
-        // Only follow along when the reader is already at the bottom, so
-        // scrolling back through history is not yanked away.
-        const slack = this.el.scrollHeight - this.el.clientHeight - this.el.scrollTop
-        if (slack < 120) { this.el.scrollTop = this.el.scrollHeight }
-      }
-    }
-  </script>
-
-  <p :if={@message_count == 0} class="mt-2 text-sm text-zinc-500">
-    No messages yet — send one, then open the share link in another tab and watch it arrive
-    over the other socket.
-  </p>
-
-  <form id="chat-form" phx-submit="send" class="mt-4 flex gap-2">
-    <%!-- Cleared by the server after a send rather than by the submit
-          handler, so the box still holds what you typed if the message was
-          rejected. --%>
-    <input
-      id="chat-input"
-      type="text"
-      name="body"
-      phx-hook=".ClearOnSent"
-      placeholder="Say something"
-      autocomplete="off"
-      required
-      maxlength="2000"
-      class="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm focus:ring-2 focus:ring-zinc-500 focus:outline-none"
-    />
-    <button
-      type="submit"
-      phx-disable-with="Sending…"
-      class="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700"
-    >
-      Send
-    </button>
-
-    <script :type={Phoenix.LiveView.ColocatedHook} name=".ClearOnSent">
-      export default {
-        mounted() {
-          this.handleEvent("chat:sent", () => { this.el.value = ""; this.el.focus() })
-        }
-      }
-    </script>
-  </form>
-</div>
+</Layouts.app>
